@@ -9,57 +9,66 @@ IMMUNE_GENES = [
     "PSMB10", "STAT1", "TIGIT", "PDCD1", "GZMB", "IFNG", "TCF7",
 ]
 
+# Anchored to this file's location (adjust .parents[2] if your file depth differs)
+DEFAULT_OUTPUT_PATH = (
+    Path(__file__).resolve().parents[2] / "data" / "processed" / "patient_master.csv"
+)
+
 
 def build_patient_master(
     adata_v2=None,
     adata_t=None,
-    output_path: str | Path = "../../data/processed/patient_master.csv",
+    output_path: str | Path | None = DEFAULT_OUTPUT_PATH,
 ) -> pd.DataFrame:
-    # Fall back to the default datasets from data_loader if nothing is passed in
     adata_v2 = adata_v2 if adata_v2 is not None else datasets["v2"]
     adata_t = adata_t if adata_t is not None else datasets["t_cells"]
 
-    # Get cell type percentages per patient for both Pre and On timepoints
+    # 1. Cell-type proportions per (patient_id, timepoint)
     props = (
         adata_v2.obs.groupby(["patient_id", "timepoint"], observed=False)["cellType"]
         .value_counts(normalize=True)
-        .unstack(fill_value=0)
+        .unstack(fill_value=0.0)
         .unstack("timepoint")
     )
     props.columns = [f"{cell}_{tp}" for cell, tp in props.columns]
     props = props.reset_index()
 
-    # T-cell ratios relative to cancer cells and fibroblasts (note: eps avoids dividing by zero)
+    # 2. Ratios with small pseudocount to avoid division by zero
     eps = 1e-5
-    props["tcell_to_cancer_Pre"] = props["T_cell_Pre"] / (props["Cancer_cell_Pre"] + eps)
-    props["tcell_to_fibroblast_Pre"] = props["T_cell_Pre"] / (props["Fibroblast_Pre"] + eps)
-    props["tcell_to_cancer_On"] = props["T_cell_On"] / (props["Cancer_cell_On"] + eps)
-    props["tcell_to_fibroblast_On"] = props["T_cell_On"] / (props["Fibroblast_On"] + eps)
+    for tp in ["Pre", "On"]:
+        t_col = f"T_cell_{tp}"
+        c_col = f"Cancer_cell_{tp}"
+        f_col = f"Fibroblast_{tp}"
+        if t_col in props.columns and c_col in props.columns:
+            props[f"tcell_to_cancer_{tp}"] = props[t_col] / (props[c_col] + eps)
+        if t_col in props.columns and f_col in props.columns:
+            props[f"tcell_to_fibroblast_{tp}"] = props[t_col] / (props[f_col] + eps)
 
-    # Filter to Pre cells only so no On-treatment info leaks into the training features
+    # 3. Pre-treatment T-cell marker expression (avoids On-treatment leakage)
     adata_t_pre = adata_t[adata_t.obs["timepoint"] == "Pre"]
     genes = [g for g in IMMUNE_GENES if g in adata_t_pre.var_names]
 
-    # Average the selected T-cell genes for each patient
     tcell_genes_pre = adata_t_pre[:, genes].to_df()
     tcell_genes_pre.columns = [f"gene_{g}_Pre" for g in genes]
-    tcell_genes_pre = (
-        tcell_genes_pre
-        .groupby(adata_t_pre.obs["patient_id"], observed=False)
-        .mean()
+    tcell_genes_pre["patient_id"] = adata_t_pre.obs["patient_id"].to_numpy()
+
+    tcell_summary = (
+        tcell_genes_pre.groupby("patient_id", observed=False)
+        .mean(numeric_only=True)
         .reset_index()
     )
 
-    props = props.merge(tcell_genes_pre, on="patient_id", how="left")
+    patient_master = props.merge(tcell_summary, on="patient_id", how="left")
     gene_cols = [f"gene_{g}_Pre" for g in genes]
-    props[gene_cols] = props[gene_cols].fillna(0.0)
+    patient_master[gene_cols] = patient_master[gene_cols].fillna(0.0)
 
-    # Attach cancer subtype and treatment response label (expansion)
+    # 4. Patient-level metadata
     meta = (
         adata_v2.obs[["patient_id", "BC_type", "expansion"]]
         .drop_duplicates(subset=["patient_id"])
     )
-    patient_master = props.merge(meta, on="patient_id", how="left")
+    assert meta["patient_id"].is_unique, "Expected one row per patient_id in metadata"
+    patient_master = patient_master.merge(meta, on="patient_id", how="left")
 
     if output_path is not None:
         out = Path(output_path)
@@ -71,5 +80,4 @@ def build_patient_master(
 
 if __name__ == "__main__":
     df = build_patient_master()
-    print("Final shape:", df.shape)
-    print("Target counts:\n", df["expansion"].value_counts(dropna=False))
+    print(f"Saved/built patient_master at {DEFAULT_OUTPUT_PATH} with shape {df.shape}")
