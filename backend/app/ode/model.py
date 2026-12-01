@@ -24,7 +24,7 @@ DEFAULT_ODE_PARAMS = {
 
 
 # ---------------------------------------------------------------------------
-# step 1: lecture 8 stoichiometric matrix S (3 states x 5 biological fluxes)
+# step 1: stoichiometric matrix S (3 states x 5 biological fluxes)
 # ---------------------------------------------------------------------------
 def build_stoichiometric_matrix():
     # rows: [C, T, D]
