@@ -4,12 +4,8 @@ import numpy as np
 import pandas as pd
 from scipy.optimize import minimize_scalar
 
+from app.config import ODE_CALIBRATIONS_PATH, PATIENT_MASTER_PATH
 from app.ode.model import DEFAULT_ODE_PARAMS, simulate_trajectory
-
-ROOT_DIR = Path(__file__).resolve().parents[3]
-DEFAULT_MASTER_PATH = ROOT_DIR / "data" / "processed" / "patient_master.csv"
-DEFAULT_OUTPUT_PATH = ROOT_DIR / "ml" / "artifacts" / "ode_calibrations.json"
-
 
 # ---------------------------------------------------------------------------
 # step 1: extract Pre/On states and baseline fibroblast barrier for one patient
@@ -116,8 +112,8 @@ def fit_patient_k_exp(
 # step 3: calibrate all patients in patient_master.csv and save artifact
 # ---------------------------------------------------------------------------
 def calibrate_cohort(
-    master_path = DEFAULT_MASTER_PATH,
-    output_path = DEFAULT_OUTPUT_PATH,
+    master_path = PATIENT_MASTER_PATH,
+    output_path = ODE_CALIBRATIONS_PATH,
 ):
     df = pd.read_csv(master_path)
     calibrations = {}
@@ -152,7 +148,7 @@ def calibrate_cohort(
 
 if __name__ == "__main__":
     results = calibrate_cohort()
-    print(f"Calibrated {len(results)} patients -> saved to {DEFAULT_OUTPUT_PATH}")
+    print(f"Calibrated {len(results)} patients -> saved to {ODE_CALIBRATIONS_PATH}")
 
     # summary comparison: mean calibrated k_exp in Expanders (E) vs Non-Expanders (NE)
     rows = [

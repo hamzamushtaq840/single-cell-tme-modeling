@@ -3,10 +3,14 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 import pandas as pd
 
-ROOT_DIR = Path(__file__).resolve().parents[3]
-DATA_PROCESSED_DIR = ROOT_DIR / "data" / "processed"
-ML_ARTIFACTS_DIR = ROOT_DIR / "ml" / "artifacts"
-
+from app.config import (
+    CELL_UMAP_PATH,
+    CV_METRICS_PATH,
+    ODE_CALIBRATIONS_PATH,
+    PATIENT_MASTER_PATH,
+    SHAP_EXPLANATIONS_PATH,
+    UNLABELED_PREDICTIONS_PATH,
+)
 
 def _load_json(path: Path, default: Any) -> Any:
     if not path.exists():
@@ -17,19 +21,16 @@ def _load_json(path: Path, default: Any) -> Any:
 
 class DataStore:
     def __init__(self) -> None:
-        self.patient_df = pd.read_csv(DATA_PROCESSED_DIR / "patient_master.csv")
-        self.cv_metrics = _load_json(ML_ARTIFACTS_DIR / "cv_metrics.json", {})
-        self.shap_data = _load_json(ML_ARTIFACTS_DIR / "shap_explanations.json", {})
-        self.unlabeled_preds = _load_json(
-            ML_ARTIFACTS_DIR / "unlabeled_predictions.json", {}
-        )
-        self.ode_calibrations = _load_json(
-            ML_ARTIFACTS_DIR / "ode_calibrations.json", {}
-        )
+        self.patient_df = pd.read_csv(PATIENT_MASTER_PATH)
+        self.cv_metrics = _load_json(CV_METRICS_PATH, {})
+        self.shap_data = _load_json(SHAP_EXPLANATIONS_PATH, {})
+        self.unlabeled_preds = _load_json(UNLABELED_PREDICTIONS_PATH, {})
+        self.ode_calibrations = _load_json(ODE_CALIBRATIONS_PATH, {})
 
         # load single-cell UMAP coordinates if present and compute patient centroids
-        umap_path = DATA_PROCESSED_DIR / "cell_umap.csv"
-        self.cell_umap_df = pd.read_csv(umap_path) if umap_path.exists() else pd.DataFrame()
+        self.cell_umap_df = (
+            pd.read_csv(CELL_UMAP_PATH) if CELL_UMAP_PATH.exists() else pd.DataFrame()
+        )        
         self.patient_umap_centroids = self._compute_patient_umap_centroids()
 
     def _compute_patient_umap_centroids(self) -> Dict[str, Dict[str, float]]:
