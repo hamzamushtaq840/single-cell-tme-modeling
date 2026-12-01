@@ -31,6 +31,7 @@ def get_patient_analysis(patient_id: str):
         "on_composition": summary["on_composition"],
         "shap_drivers": store.get_shap_drivers(patient_id),
         "ode_calibration": ode_cal,
+        "patient_umap_cells": store.get_patient_umap_cells(patient_id)
     }
 
 
