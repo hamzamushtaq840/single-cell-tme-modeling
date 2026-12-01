@@ -6,3 +6,8 @@ data/raw/inf3815_example_data_breast_cancer.h5ad
 data/raw/inf3815_example_data_breast_cancer_v2.h5ad
 
 __pycache__
+
+.next
+node_modules
+
+.env
