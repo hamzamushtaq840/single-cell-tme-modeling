@@ -1,8 +1,8 @@
-# ImmunoTwin Studio
+# SingleCellTME Modeling
 
 An interactive single-cell machine learning and mechanistic tumor–immune modeling studio built on the **Bassez et al.** breast cancer anti-PD-1 clinical dataset (42 patients).
 
-![ImmunoTwin Studio Preview](PREVIEW.png)
+![SingleCellTME Modeling Preview](PREVIEW.png)
 
 ---
 
