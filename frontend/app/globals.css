@@ -1,14 +1,26 @@
 @import "tailwindcss";
 
-@layer base {
-  body {
-    background-color: #fafaf9;
-    color: #18181b;
-    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
-    -webkit-font-smoothing: antialiased;
-  }
+/* Map the next/font variables onto Tailwind's font utilities (font-sans, font-mono). */
+@theme inline {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, SFMono-Regular, monospace;
 }
 
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
+@layer base {
+  body {
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  ::selection {
+    background-color: rgb(79 70 229 / 0.15);
+  }
+
+  input[type="range"] {
+    accent-color: #4f46e5;
+  }
+
+  :focus-visible {
+    outline: 2px solid #4f46e5;
+    outline-offset: 2px;
+  }
 }

@@ -89,19 +89,19 @@ export interface SimulationResponse {
 export const CELL_TYPES = [
   {
     key: "T_cell",
-    label: "T-Cell (CD8+/CD4+)",
-    short: "T-Cell",
+    label: "T cell (CD8+/CD4+)",
+    short: "T cell",
     color: "#10B981",
   },
   {
     key: "Cancer_cell",
-    label: "Malignant Cancer",
+    label: "Malignant cancer",
     short: "Cancer",
     color: "#F43F5E",
   },
   {
     key: "Fibroblast",
-    label: "CAF Fibroblast",
+    label: "CAF fibroblast",
     short: "Fibroblast",
     color: "#F59E0B",
   },
@@ -111,48 +111,58 @@ export const CELL_TYPES = [
     short: "Myeloid",
     color: "#0EA5E9",
   },
-  { key: "B_cell", label: "B-Cell", short: "B-Cell", color: "#8B5CF6" },
+  { key: "B_cell", label: "B cell", short: "B cell", color: "#8B5CF6" },
   {
     key: "Endothelial_cell",
     label: "Endothelial",
     short: "Endothelial",
     color: "#64748B",
   },
-  { key: "Mast_cell", label: "Mast Cell", short: "Mast", color: "#EC4899" },
+  { key: "Mast_cell", label: "Mast cell", short: "Mast", color: "#EC4899" },
   { key: "pDC", label: "Plasmacytoid DC", short: "pDC", color: "#14B8A6" },
 ] as const;
 
-export async function fetchCohortOverview(): Promise<CohortOverview> {
-  const res = await fetch(`${API_BASE}/cohort/overview`, { cache: "no-store" });
-  if (!res.ok) throw new Error(`Cohort API failed (${res.status})`);
-  return res.json();
+/** Responder label as shown in the UI. Anything that is not E or NE is unlabeled. */
+export type OutcomeLabel = "E" | "NE" | "Unlabeled";
+
+export function normalizeLabel(label: string | null | undefined): OutcomeLabel {
+  return label === "E" || label === "NE" ? label : "Unlabeled";
 }
 
-export async function fetchPatientAnalysis(
+async function request<T>(
+  path: string,
+  errorPrefix: string,
+  init?: RequestInit,
+): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, { cache: "no-store", ...init });
+  if (!res.ok) throw new Error(`${errorPrefix} (${res.status})`);
+  return res.json() as Promise<T>;
+}
+
+export function fetchCohortOverview(): Promise<CohortOverview> {
+  return request("/cohort/overview", "Cohort request failed");
+}
+
+export function fetchPatientAnalysis(
   patientId: string,
 ): Promise<PatientAnalysis> {
-  const res = await fetch(
-    `${API_BASE}/patients/${encodeURIComponent(patientId)}/analysis`,
-    {
-      cache: "no-store",
-    },
+  return request(
+    `/patients/${encodeURIComponent(patientId)}/analysis`,
+    "Patient request failed",
   );
-  if (!res.ok) throw new Error(`Patient API failed (${res.status})`);
-  return res.json();
 }
 
-export async function runOdeSimulation(
+export function runOdeSimulation(
   patientId: string,
   params: SimulationParams,
 ): Promise<SimulationResponse> {
-  const res = await fetch(
-    `${API_BASE}/patients/${encodeURIComponent(patientId)}/simulate-ode`,
+  return request(
+    `/patients/${encodeURIComponent(patientId)}/simulate-ode`,
+    "Simulation failed",
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(params),
     },
   );
-  if (!res.ok) throw new Error(`ODE simulation failed (${res.status})`);
-  return res.json();
 }

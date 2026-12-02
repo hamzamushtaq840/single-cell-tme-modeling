@@ -1,6 +1,5 @@
 "use client";
 
-import React from "react";
 import { OdeTrajectory } from "@/lib/api";
 
 interface Props {
@@ -11,6 +10,21 @@ interface Props {
   compact?: boolean;
 }
 
+const COLORS = {
+  cancer: "#E11D48",
+  cancerFaint: "#FDA4AF",
+  tcell: "#059669",
+  tcellFaint: "#6EE7B7",
+  drug: "#4F46E5",
+  grid: "#E2E8F0",
+  axis: "#64748B",
+  anchor: "#94A3B8",
+  day12: "#D97706",
+  day12Text: "#B45309",
+};
+
+const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+
 export default function OdeTimeSeriesSVG({
   trajectory,
   baselineTrajectory,
@@ -20,16 +34,17 @@ export default function OdeTimeSeriesSVG({
 }: Props) {
   const w = 440;
   const h = compact ? 195 : 230;
-  const padL = 38;
+  const padL = 40;
   const padR = 14;
-  const padT = 18;
+  const padT = 16;
   const padB = 28;
   const pw = w - padL - padR;
   const ph = h - padT - padB;
 
   const mapX = (day: number) => padL + (day / 60) * pw;
-  const mapY = (val: number) => padT + (1 - Math.min(1.0, val / 1.0)) * ph;
-  const mapDrugY = (d: number) => padT + (1 - Math.min(1.0, d / 3.0)) * ph;
+  const mapY = (val: number) => padT + (1 - clamp01(val)) * ph;
+  // Drug concentration is plotted on its own scale (0 to 3).
+  const mapDrugY = (d: number) => padT + (1 - clamp01(d / 3)) * ph;
 
   const toPath = (
     times: number[],
@@ -39,79 +54,52 @@ export default function OdeTimeSeriesSVG({
     times
       .map(
         (day, i) =>
-          `${i === 0 ? "M" : "L"} ${mapX(day).toFixed(1)} ${yFn(vals[i]).toFixed(1)}`,
+          `${i === 0 ? "M" : "L"} ${mapX(day).toFixed(1)} ${yFn(vals[i] ?? 0).toFixed(1)}`,
       )
       .join(" ");
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-3">
-      <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-        <span className="font-bold text-slate-800">
-          60-Day Tumor–Immune–PK Trajectory
+    <figure className="rounded-lg border border-slate-200 bg-white p-3">
+      <figcaption className="mb-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs">
+        <span className="font-medium text-slate-900">
+          60-day tumor, T cell and drug levels
         </span>
-        <div className="flex flex-wrap items-center gap-2.5 text-[10px] font-medium">
-          <span className="flex items-center gap-1 text-rose-700">
-            <span className="h-2 w-2 rounded-full bg-rose-600" /> Cancer C(t)
-          </span>
-          <span className="flex items-center gap-1 text-emerald-700">
-            <span className="h-2 w-2 rounded-full bg-emerald-600" /> T-Cells
-            T(t)
-          </span>
-          <span className="flex items-center gap-1 text-indigo-700">
-            <span className="h-0.5 w-3 bg-indigo-600" /> Drug D(t)
-          </span>
-          <span className="flex items-center gap-1 text-slate-500">
-            <span className="h-0.5 w-3 border-t border-dashed border-slate-400" />{" "}
-            Baseline
-          </span>
-        </div>
-      </div>
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-600">
+          <LegendItem color={COLORS.cancer} label="Cancer" />
+          <LegendItem color={COLORS.tcell} label="T cells" />
+          <LegendItem color={COLORS.drug} label="Drug (scaled)" dashed />
+          <LegendItem color={COLORS.anchor} label="Baseline" dashed />
+        </span>
+      </figcaption>
 
       <svg
         viewBox={`0 0 ${w} ${h}`}
         className={`${compact ? "h-44" : "h-52"} w-full select-none`}
+        role="img"
+        aria-label="Simulated cancer cell, T cell and drug levels over 60 days"
       >
-        {[0, 0.25, 0.5, 0.75, 1.0].map((v) => (
+        {[0, 0.25, 0.5, 0.75, 1].map((v) => (
           <g key={v}>
             <line
               x1={padL}
               y1={mapY(v)}
               x2={w - padR}
               y2={mapY(v)}
-              stroke="#E2E8F0"
-              strokeDasharray="2 2"
+              stroke={COLORS.grid}
+              strokeDasharray="2 3"
             />
             <text
               x={padL - 6}
               y={mapY(v) + 3}
               textAnchor="end"
-              fill="#64748B"
+              fill={COLORS.axis}
               fontSize="9"
-              fontFamily="monospace"
+              fontFamily="var(--font-jetbrains), monospace"
             >
-              {(v * 100).toFixed(0)}%
+              {Math.round(v * 100)}%
             </text>
           </g>
         ))}
-
-        <line
-          x1={mapX(12)}
-          y1={padT}
-          x2={mapX(12)}
-          y2={h - padB}
-          stroke="#D97706"
-          strokeWidth="1.2"
-          strokeDasharray="3 3"
-        />
-        <text
-          x={mapX(12) + 4}
-          y={padT + 9}
-          fill="#B45309"
-          fontSize="8.5"
-          fontWeight="bold"
-        >
-          Day 12 On-Biopsy Anchor
-        </text>
 
         {[0, 15, 30, 45, 60].map((d) => (
           <text
@@ -119,66 +107,127 @@ export default function OdeTimeSeriesSVG({
             x={mapX(d)}
             y={h - 8}
             textAnchor="middle"
-            fill="#64748B"
+            fill={COLORS.axis}
             fontSize="9"
-            fontFamily="monospace"
+            fontFamily="var(--font-jetbrains), monospace"
           >
             d{d}
           </text>
         ))}
 
+        <line
+          x1={mapX(12)}
+          y1={padT}
+          x2={mapX(12)}
+          y2={h - padB}
+          stroke={COLORS.day12}
+          strokeWidth="1.2"
+          strokeDasharray="3 3"
+        />
+        <text
+          x={mapX(12) + 4}
+          y={padT + 9}
+          fill={COLORS.day12Text}
+          fontSize="9"
+          fontWeight="bold"
+        >
+          Day 12 on-treatment biopsy
+        </text>
+
         <path
           d={toPath(baselineTrajectory.time, baselineTrajectory.C, mapY)}
           fill="none"
-          stroke="#FDA4AF"
+          stroke={COLORS.cancerFaint}
           strokeWidth="1.5"
           strokeDasharray="4 3"
         />
         <path
           d={toPath(baselineTrajectory.time, baselineTrajectory.T, mapY)}
           fill="none"
-          stroke="#6EE7B7"
+          stroke={COLORS.tcellFaint}
           strokeWidth="1.5"
           strokeDasharray="4 3"
         />
         <path
           d={toPath(trajectory.time, trajectory.D, mapDrugY)}
           fill="none"
-          stroke="#4F46E5"
+          stroke={COLORS.drug}
           strokeWidth="1.5"
           strokeDasharray="3 2"
-          opacity="0.7"
+          opacity="0.6"
         />
         <path
           d={toPath(trajectory.time, trajectory.T, mapY)}
           fill="none"
-          stroke="#059669"
-          strokeWidth="2.5"
+          stroke={COLORS.tcell}
+          strokeWidth="2.25"
         />
         <path
           d={toPath(trajectory.time, trajectory.C, mapY)}
           fill="none"
-          stroke="#E11D48"
-          strokeWidth="2.5"
+          stroke={COLORS.cancer}
+          strokeWidth="2.25"
         />
 
-        <g transform={`translate(${mapX(12)}, ${mapY(realOnCancer)})`}>
-          <polygon
-            points="0,-5 5,0 0,5 -5,0"
-            fill="#E11D48"
-            stroke="#FFFFFF"
-            strokeWidth="1.4"
-          />
-        </g>
-        <g transform={`translate(${mapX(12)}, ${mapY(realOnTcell)})`}>
-          <polygon
-            points="0,-5 5,0 0,5 -5,0"
-            fill="#059669"
-            stroke="#FFFFFF"
-            strokeWidth="1.4"
-          />
-        </g>
+        <Observed
+          x={mapX(12)}
+          y={mapY(realOnCancer)}
+          color={COLORS.cancer}
+          label="Observed cancer"
+        />
+        <Observed
+          x={mapX(12)}
+          y={mapY(realOnTcell)}
+          color={COLORS.tcell}
+          label="Observed T cells"
+        />
       </svg>
-    </div>
+    </figure>
+  );
+}
+
+function LegendItem({
+  color,
+  label,
+  dashed = false,
+}: {
+  color: string;
+  label: string;
+  dashed?: boolean;
+}) {
+  return (
+    <span className="flex items-center gap-1.5">
+      <span
+        className="inline-block w-3.5"
+        style={{
+          borderTop: `2px ${dashed ? "dashed" : "solid"} ${color}`,
+        }}
+      />
+      {label}
+    </span>
+  );
+}
+
+function Observed({
+  x,
+  y,
+  color,
+  label,
+}: {
+  x: number;
+  y: number;
+  color: string;
+  label: string;
+}) {
+  return (
+    <g transform={`translate(${x}, ${y})`}>
+      <title>{label}</title>
+      <polygon
+        points="0,-5 5,0 0,5 -5,0"
+        fill={color}
+        stroke="#FFFFFF"
+        strokeWidth="1.4"
+      />
+    </g>
   );
 }
