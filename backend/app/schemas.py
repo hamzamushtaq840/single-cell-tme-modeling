@@ -14,22 +14,15 @@ class PatientSummary(BaseModel):
     patient_id: str
     BC_type: str
     true_label: str
-    predicted_label: str
-    responder_probability: Optional[float] = None
     calibrated_k_exp: Optional[float] = None
-    umap_1: Optional[float] = None
-    umap_2: Optional[float] = None
-    pre_umap_1: Optional[float] = None
-    pre_umap_2: Optional[float] = None
-    on_umap_1: Optional[float] = None
-    on_umap_2: Optional[float] = None
     pre_composition: Dict[str, float]
     on_composition: Dict[str, float]
 
 
 class CohortOverviewResponse(BaseModel):
     total_patients: int
-    cv_metrics: Dict[str, Any]
+    model_metrics: Dict[str, Dict[str, float]]
+    global_shap: Dict[str, List[Dict[str, Any]]]
     patients: List[PatientSummary]
     single_cell_atlas: List[Dict[str, Any]]
 
@@ -38,12 +31,8 @@ class PatientAnalysisResponse(BaseModel):
     patient_id: str
     BC_type: str
     true_label: str
-    predicted_label: str
-    responder_probability: Optional[float] = None
-    model_probabilities: Dict[str, float]
     pre_composition: Dict[str, float]
     on_composition: Dict[str, float]
-    shap_drivers: List[Dict[str, Any]]
     ode_calibration: Dict[str, Any]
     patient_umap_cells: List[Dict[str, Any]]
 

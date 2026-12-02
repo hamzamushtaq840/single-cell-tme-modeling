@@ -7,19 +7,30 @@ from scipy.optimize import minimize_scalar
 from app.config import ODE_CALIBRATIONS_PATH, PATIENT_MASTER_PATH
 from app.ode.model import DEFAULT_ODE_PARAMS, simulate_trajectory
 
-# ---------------------------------------------------------------------------
-# step 1: extract Pre/On states and baseline fibroblast barrier for one patient
-# ---------------------------------------------------------------------------
-def extract_patient_targets(row):
+
+def extract_patient_targets(row, cohort_df):
     c0 = float(np.clip(row["Cancer_cell_Pre"], 1e-4, 0.95))
     t0 = float(np.clip(row["T_cell_Pre"], 1e-4, 0.95))
 
     c_on = float(np.clip(row["Cancer_cell_On"], 0.0, 0.95))
     t_on = float(np.clip(row["T_cell_On"], 0.0, 0.95))
 
-    # map baseline fibroblast fraction [0, 1] into a gentle stromal barrier penalty [0, 0.6]
     fib_pre = float(row["Fibroblast_Pre"]) if pd.notna(row.get("Fibroblast_Pre")) else 0.0
     barrier = float(np.clip(fib_pre, 0.0, 0.6))
+
+    # Derive patient-specific k_kill from baseline cytolytic markers (GZMB + IFNG)
+    cytolytic_scores = []
+    for col in ["gene_GZMB_Pre", "gene_IFNG_Pre"]:
+        if col in cohort_df.columns and pd.notna(row.get(col)):
+            col_min = float(cohort_df[col].min())
+            col_max = float(cohort_df[col].max())
+            span = (col_max - col_min) or 1.0
+            norm_val = (float(row[col]) - col_min) / span
+            cytolytic_scores.append(norm_val)
+
+    cytolytic_idx = float(np.mean(cytolytic_scores)) if cytolytic_scores else 0.5
+    # Map [0, 1] cytolytic score to realistic lysis rate range [0.10, 0.50] day^-1
+    patient_k_kill = float(np.clip(0.10 + 0.40 * cytolytic_idx, 0.10, 0.50))
 
     return {
         "c0": c0,
@@ -27,31 +38,30 @@ def extract_patient_targets(row):
         "c_on": c_on,
         "t_on": t_on,
         "fibroblast_barrier": round(barrier, 4),
+        "k_kill": round(patient_k_kill, 4),
     }
 
 
-# ---------------------------------------------------------------------------
-# step 2: fit patient-specific k_exp to match Day 12 On-treatment biopsy
-# ---------------------------------------------------------------------------
 def fit_patient_k_exp(
     targets,
-    biopsy_day = 12.0,
-    cancer_weight = 0.5,
-    k_exp_bounds = (0.0, 3.0),
+    biopsy_day=12.0,
+    cancer_weight=0.5,
+    k_exp_bounds=(0.0, 3.0),
 ):
     c0 = targets["c0"]
     t0 = targets["t0"]
     c_obs = targets["c_on"]
     t_obs = targets["t_on"]
     barrier = targets["fibroblast_barrier"]
+    k_kill = targets["k_kill"]
 
     def objective(k_exp_val):
         params = {
             **DEFAULT_ODE_PARAMS,
             "k_exp": float(k_exp_val),
+            "k_kill": k_kill,
             "fibroblast_barrier": barrier,
         }
-        # integrate exactly from Day 0 to Day 12 (2 points: start and end)
         sim = simulate_trajectory(
             c0=c0,
             t0=t0,
@@ -76,10 +86,10 @@ def fit_patient_k_exp(
     best_k_exp = float(opt.x)
     best_loss = float(opt.fun)
 
-    # run a full 60-day trajectory with the calibrated patient parameter
     calibrated_params = {
         **DEFAULT_ODE_PARAMS,
         "k_exp": round(best_k_exp, 5),
+        "k_kill": k_kill,
         "fibroblast_barrier": barrier,
     }
     trajectory_60d = simulate_trajectory(
@@ -90,7 +100,6 @@ def fit_patient_k_exp(
         n_points=121,
     )
 
-    # grab Day 12 simulated values (index 24 on a 0.5-day grid: 24 * 0.5 = 12.0)
     day12_idx = int(round(biopsy_day / 0.5))
     c_sim_12 = trajectory_60d["C"][day12_idx]
     t_sim_12 = trajectory_60d["T"][day12_idx]
@@ -108,12 +117,9 @@ def fit_patient_k_exp(
     }
 
 
-# ---------------------------------------------------------------------------
-# step 3: calibrate all patients in patient_master.csv and save artifact
-# ---------------------------------------------------------------------------
 def calibrate_cohort(
-    master_path = PATIENT_MASTER_PATH,
-    output_path = ODE_CALIBRATIONS_PATH,
+    master_path=PATIENT_MASTER_PATH,
+    output_path=ODE_CALIBRATIONS_PATH,
 ):
     df = pd.read_csv(master_path)
     calibrations = {}
@@ -123,7 +129,7 @@ def calibrate_cohort(
         raw_label = str(row["expansion"]).strip() if pd.notna(row["expansion"]) else "Unlabeled"
         bc_type = str(row["BC_type"]) if pd.notna(row.get("BC_type")) else "Unknown"
 
-        targets = extract_patient_targets(row)
+        targets = extract_patient_targets(row, df)
         fit_res = fit_patient_k_exp(targets)
 
         calibrations[pid] = {
@@ -134,6 +140,7 @@ def calibrate_cohort(
                 "C0": round(targets["c0"], 4),
                 "T0": round(targets["t0"], 4),
                 "fibroblast_barrier": targets["fibroblast_barrier"],
+                "k_kill": targets["k_kill"],
             },
             **fit_res,
         }
@@ -144,38 +151,3 @@ def calibrate_cohort(
         json.dump(calibrations, f, indent=2)
 
     return calibrations
-
-
-if __name__ == "__main__":
-    results = calibrate_cohort()
-    print(f"Calibrated {len(results)} patients -> saved to {ODE_CALIBRATIONS_PATH}")
-
-    # summary comparison: mean calibrated k_exp in Expanders (E) vs Non-Expanders (NE)
-    rows = [
-        {
-            "patient_id": v["patient_id"],
-            "BC_type": v["BC_type"],
-            "label": v["expansion_label"],
-            "T0": v["initial_state"]["T0"],
-            "T_obs_12": v["day12_comparison"]["T_obs"],
-            "T_sim_12": v["day12_comparison"]["T_sim"],
-            "k_exp": v["calibrated_k_exp"],
-            "mse": v["fit_mse"],
-        }
-        for v in results.values()
-    ]
-    summary_df = pd.DataFrame(rows)
-
-    print("\n=== MEAN CALIBRATED k_exp BY EXPANSION GROUP ===")
-    print(
-        summary_df.groupby("label")[["T0", "T_obs_12", "T_sim_12", "k_exp", "mse"]]
-        .mean()
-        .round(4)
-        .to_string()
-    )
-
-    print("\n=== SAMPLE PATIENT FITS (BIOKEY_10, BIOKEY_8, BIOKEY_13) ===")
-    sample_df = summary_df[
-        summary_df["patient_id"].isin(["BIOKEY_10", "BIOKEY_8", "BIOKEY_13"])
-    ]
-    print(sample_df.to_string(index=False))
