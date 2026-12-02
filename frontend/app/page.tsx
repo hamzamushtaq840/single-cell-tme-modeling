@@ -100,7 +100,7 @@ export default function ImmunoTwinStudio() {
   const [cohort, setCohort] = useState<CohortOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const [umapPatientId, setUmapPatientId] = useState<string>("BIOKEY_33");
+  const [umapPatientId, setUmapPatientId] = useState<string>("BIOKEY_1");
   const [umapTimepoint, setUmapTimepoint] = useState<"Both" | "Pre" | "On">(
     "Both",
   );
@@ -130,7 +130,7 @@ export default function ImmunoTwinStudio() {
       .then((data) => {
         setCohort(data);
         if (data.patients.length > 0) {
-          if (!data.patients.some((p) => p.patient_id === "BIOKEY_33")) {
+          if (!data.patients.some((p) => p.patient_id === "BIOKEY_1")) {
             setUmapPatientId(data.patients[0].patient_id);
           }
           if (!data.patients.some((p) => p.patient_id === "BIOKEY_13")) {
