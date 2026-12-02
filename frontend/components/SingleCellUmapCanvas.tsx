@@ -22,7 +22,6 @@ export default function SingleCellUmapCanvas({
 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  // Bounds and cluster centroids only depend on the atlas, so compute them once.
   const geometry = useMemo(() => {
     let minX = Infinity;
     let maxX = -Infinity;
@@ -78,7 +77,6 @@ export default function SingleCellUmapCanvas({
 
       ctx.clearRect(0, 0, w, h);
 
-      // Rest of the cohort, in neutral gray.
       ctx.fillStyle = "rgba(148, 163, 184, 0.3)";
       for (const c of atlasCells) {
         if (c.patient_id === selectedPatientId) continue;
@@ -88,7 +86,6 @@ export default function SingleCellUmapCanvas({
         ctx.fill();
       }
 
-      // Selected patient: the other timepoint is faint, the chosen one is solid.
       const wanted = timepointFilter.toLowerCase();
       for (const faintPass of [true, false]) {
         for (const c of atlasCells) {
@@ -112,7 +109,6 @@ export default function SingleCellUmapCanvas({
       }
       ctx.globalAlpha = 1;
 
-      // Cluster labels.
       ctx.font = "500 11px ui-sans-serif, system-ui, sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";

@@ -43,7 +43,6 @@ export default function OdeTimeSeriesSVG({
 
   const mapX = (day: number) => padL + (day / 60) * pw;
   const mapY = (val: number) => padT + (1 - clamp01(val)) * ph;
-  // Drug concentration is plotted on its own scale (0 to 3).
   const mapDrugY = (d: number) => padT + (1 - clamp01(d / 3)) * ph;
 
   const toPath = (

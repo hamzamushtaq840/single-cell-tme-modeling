@@ -1,12 +1,23 @@
-.venv
+# Python / ML
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+*.joblib
+
+# Real biological & patient data (never commit raw or cohort patient files)
+*.h5ad
+*BIOKEY*
+*biokey*
+*patient_master*
+*cell_umap*
+*unlabeled_predictions*
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+.env*.local
+
 .DS_Store
-
-data/raw/*.h5ad
-
-__pycache__
-
-.next
-node_modules
-
-.env
-.env.local

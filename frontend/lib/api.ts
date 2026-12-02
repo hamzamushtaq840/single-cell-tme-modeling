@@ -1,4 +1,5 @@
-const API_BASE = "https://backend-one-rust-41.vercel.app";
+// const API_BASE = "https://backend-one-rust-41.vercel.app";
+const API_BASE = "http://localhost:8000";
 
 export interface UmapCell {
   patient_id: string;
@@ -122,7 +123,6 @@ export const CELL_TYPES = [
   { key: "pDC", label: "Plasmacytoid DC", short: "pDC", color: "#14B8A6" },
 ] as const;
 
-/** Responder label as shown in the UI. Anything that is not E or NE is unlabeled. */
 export type OutcomeLabel = "E" | "NE" | "Unlabeled";
 
 export function normalizeLabel(label: string | null | undefined): OutcomeLabel {

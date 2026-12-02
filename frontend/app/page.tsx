@@ -69,7 +69,7 @@ function OutcomeBadge({ label }: { label: string }) {
   }
   return (
     <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-800 ring-1 ring-inset ring-amber-600/25">
-      <HelpCircle className="h-3 w-3 text-amber-600" /> NaN (Unlabeled)
+      <HelpCircle className="h-3 w-3 text-amber-600" /> Unlabeled
     </span>
   );
 }
@@ -91,7 +91,7 @@ function SubtypeTag({ subtype }: { subtype: string }) {
   );
 }
 
-function biokeyNum(id: string): number {
+function cohortNum(id: string): number {
   const m = id.match(/(\d+)$/);
   return m ? parseInt(m[1], 10) : 9999;
 }
@@ -100,7 +100,7 @@ export default function ImmunoTwinStudio() {
   const [cohort, setCohort] = useState<CohortOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const [umapPatientId, setUmapPatientId] = useState<string>("BIOKEY_1");
+  const [umapPatientId, setUmapPatientId] = useState<string>("SYNTH_01");
   const [umapTimepoint, setUmapTimepoint] = useState<"Both" | "Pre" | "On">(
     "Both",
   );
@@ -110,7 +110,7 @@ export default function ImmunoTwinStudio() {
 
   const [selectedModel, setSelectedModel] = useState<string>("Ensemble CV");
 
-  const [odePatientId, setOdePatientId] = useState<string>("BIOKEY_13");
+  const [odePatientId, setOdePatientId] = useState<string>("SYNTH_03");
   const [odeAnalysis, setOdeAnalysis] = useState<PatientAnalysis | null>(null);
   const [sliders, setSliders] = useState<SimulationParams>({
     dose_amount: 1.0,
@@ -130,11 +130,13 @@ export default function ImmunoTwinStudio() {
       .then((data) => {
         setCohort(data);
         if (data.patients.length > 0) {
-          if (!data.patients.some((p) => p.patient_id === "BIOKEY_1")) {
+          if (!data.patients.some((p) => p.patient_id === umapPatientId)) {
             setUmapPatientId(data.patients[0].patient_id);
           }
-          if (!data.patients.some((p) => p.patient_id === "BIOKEY_13")) {
-            setOdePatientId(data.patients[0].patient_id);
+          if (!data.patients.some((p) => p.patient_id === odePatientId)) {
+            setOdePatientId(
+              data.patients[Math.min(2, data.patients.length - 1)].patient_id,
+            );
           }
         }
       })
@@ -179,7 +181,7 @@ export default function ImmunoTwinStudio() {
   const patients = useMemo(() => {
     const raw = cohort?.patients ?? [];
     return [...raw].sort(
-      (a, b) => biokeyNum(a.patient_id) - biokeyNum(b.patient_id),
+      (a, b) => cohortNum(a.patient_id) - cohortNum(b.patient_id),
     );
   }, [cohort]);
 
@@ -264,8 +266,8 @@ export default function ImmunoTwinStudio() {
               </h1>
               <span className="hidden h-4 w-px bg-slate-200 lg:block" />
               <p className="truncate text-xs text-slate-500">
-                Breast Cancer Anti-PD-1 Single-Cell ML &amp; Mechanistic ODE
-                Engine
+                Synthetic Cohort ODE &amp; ML Sandbox (Methodology inspired by
+                Bassez et al., 2021)
               </p>
             </div>
           </div>
@@ -281,15 +283,23 @@ export default function ImmunoTwinStudio() {
               }`}
             />
             <span className="font-mono font-medium">
-              Bassez et al. • {cohort?.total_patients ?? 42} Patients • Live
+              Synthetic Demo • {cohort?.total_patients ?? 42} Profiles • Live
               FastAPI
             </span>
           </div>
         </div>
       </header>
 
+      <div className="mx-auto max-w-[1600px] px-4 pt-3 sm:px-6">
+        <div className="rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-2 text-xs text-amber-900">
+          Public web profiles are synthetic simulations for interactive
+          demonstration; no third-party clinical patient records are
+          redistributed here.
+        </div>
+      </div>
+
       {error && (
-        <div className="mx-auto max-w-[1600px] px-4 pt-4 sm:px-6">
+        <div className="mx-auto max-w-[1600px] px-4 pt-3 sm:px-6">
           <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-800">
             Backend API Error: {error} — Make sure FastAPI is running on port
             8000.
@@ -305,9 +315,8 @@ export default function ImmunoTwinStudio() {
                 1. Single-Cell UMAP Map — Viewing {umapPatientId}
               </h2>
               <p className="text-xs text-slate-500">
-                Highlighted cells belong to {umapPatientId}, all other cohort
-                cells are shown in gray •{" "}
-                <code className="font-mono">cell_umap.csv</code> •
+                Highlighted cells belong to {umapPatientId}, all other synthetic
+                cohort cells are shown in gray
               </p>
             </div>
 
@@ -365,14 +374,13 @@ export default function ImmunoTwinStudio() {
               </div>
             </div>
 
-            {/* On large screens the list column takes exactly the height of the map column. */}
             <div className="relative lg:col-span-5">
               <div className="flex flex-col lg:absolute lg:inset-0">
                 <div className="mb-2 flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <Users className="h-4 w-4 text-slate-700" />
                     <h3 className="text-xs font-bold text-slate-800 uppercase">
-                      42-Patient Clinical Cohort List
+                      42-Profile Synthetic Cohort List
                     </h3>
                   </div>
                   <span className="font-mono text-xs text-slate-500">
@@ -385,7 +393,7 @@ export default function ImmunoTwinStudio() {
                     <Search className="absolute top-2.5 left-2.5 h-3.5 w-3.5 text-slate-400" />
                     <input
                       type="text"
-                      placeholder="Search BIOKEY_33, TNBC..."
+                      placeholder="Search SYNTH_01, TNBC..."
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       className="w-full rounded-lg border border-slate-200 bg-white py-1.5 pr-3 pl-8 text-xs text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none"
@@ -474,11 +482,10 @@ export default function ImmunoTwinStudio() {
           <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-6">
             <div className="border-b border-slate-100 pb-3">
               <h2 className="text-sm font-extrabold tracking-wider text-slate-900 uppercase">
-                2. ML Models & Their Top SHAP Biomarkers
+                2. ML Models &amp; Their Top SHAP Biomarkers
               </h2>
               <p className="text-xs text-slate-500">
-                Cohort-wide SHAP feature importance across 5-fold
-                cross-validation
+                Cohort-level validation &amp; SHAP feature importance summary
               </p>
             </div>
 
@@ -608,12 +615,12 @@ export default function ImmunoTwinStudio() {
                       3. Treatment Response Simulator
                     </h2>
                     <span className="inline-flex items-center rounded-full bg-amber-50 px-2.5 py-0.5 font-mono text-[11px] font-bold tracking-wide text-amber-800 uppercase ring-1 ring-inset ring-amber-600/25">
-                      Experimental Prototype
+                      Synthetic Sandbox
                     </span>
                   </div>
                   <p className="mt-1 text-xs text-slate-500">
-                    Work-in-progress ODE model testing how dosing changes might
-                    affect tumor &amp; T-cell levels • T-cell growth rate (
+                    Interactive ODE model testing dosing changes on synthetic
+                    cohort profiles • T-cell growth rate (
                     <code className="font-mono text-slate-700">
                       k_exp ={" "}
                       {odeAnalysis.ode_calibration.calibrated_k_exp.toFixed(2)}
@@ -624,7 +631,7 @@ export default function ImmunoTwinStudio() {
 
                 <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5">
                   <span className="text-xs font-semibold text-slate-500">
-                    ODE Patient:
+                    ODE Profile:
                   </span>
                   <select
                     value={odePatientId}

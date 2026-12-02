@@ -1,6 +1,8 @@
 import json
+import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+import numpy as np
 import pandas as pd
 
 from app.config import (
@@ -10,6 +12,7 @@ from app.config import (
     PATIENT_MASTER_PATH,
     SHAP_EXPLANATIONS_PATH,
 )
+from app.ode.model import DEFAULT_ODE_PARAMS, simulate_trajectory
 
 TRACKED_GENES = ["GZMB", "IFNG", "TCF7", "PDCD1", "LAG3", "TIGIT"]
 
@@ -19,22 +22,168 @@ MODEL_KEY_TO_LABEL = {
     "pytorch_mlp": "Regularized PyTorch MLP",
 }
 
+_BIOKEY_PATTERN = re.compile(r"^BIOKEY_(\d+)$", re.IGNORECASE)
+
+
+def _normalize_patient_id(val: Any) -> Any:
+    """Maps 'BIOKEY_<n>' (and unpadded 'SYNTH_<n>') to zero-padded 'SYNTH_<02d>'."""
+    if not isinstance(val, str):
+        return val
+    s = val.strip()
+    m = _BIOKEY_PATTERN.match(s)
+    if m:
+        return f"SYNTH_{int(m.group(1)):02d}"
+    m_synth = re.match(r"^SYNTH_(\d+)$", s, re.IGNORECASE)
+    if m_synth:
+        return f"SYNTH_{int(m_synth.group(1)):02d}"
+    return s
+
+
+def _remap_calibrations(cal: Dict[str, Any]) -> Dict[str, Any]:
+    """Remaps calibration dictionary keys and inner 'patient_id' fields to SYNTH_<02d>."""
+    if not isinstance(cal, dict):
+        return {}
+    remapped: Dict[str, Any] = {}
+    for k, v in cal.items():
+        new_key = _normalize_patient_id(k)
+        if isinstance(v, dict):
+            entry = dict(v)
+            if "patient_id" in entry:
+                entry["patient_id"] = _normalize_patient_id(entry["patient_id"])
+            remapped[new_key] = entry
+        else:
+            remapped[new_key] = v
+    return remapped
+
 
 def _load_json(path: Path, default: Any) -> Any:
     if not path.exists():
         return default
-    with open(path, "r") as f:
+    with open(path, "r", encoding="utf-8") as f:
         return json.load(f)
+
+
+def _generate_synthetic_cohort(
+    n_patients: int = 42, seed: int = 42
+) -> tuple[pd.DataFrame, Dict[str, Any], pd.DataFrame]:
+    """Generates purely synthetic demo profiles (no real patient IDs or clinical records)."""
+    rng = np.random.default_rng(seed)
+    subtypes = ["TNBC", "HER2+", "ER+"]
+    labels = ["E", "NE", "Unlabeled"]
+    cell_keys = [
+        "T_cell",
+        "Cancer_cell",
+        "Fibroblast",
+        "Myeloid_cell",
+        "B_cell",
+        "Endothelial_cell",
+    ]
+
+    rows: List[Dict[str, Any]] = []
+    calibrations: Dict[str, Any] = {}
+    umap_rows: List[Dict[str, Any]] = []
+
+    for i in range(1, n_patients + 1):
+        pid = f"SYNTH_{i:02d}"
+        bc_type = subtypes[i % len(subtypes)]
+        true_label = labels[i % len(labels)]
+
+        raw_pre = rng.dirichlet(np.ones(len(cell_keys)))
+        raw_on = rng.dirichlet(np.ones(len(cell_keys)))
+        pre_comp = {k: round(float(v), 4) for k, v in zip(cell_keys, raw_pre)}
+        on_comp = {k: round(float(v), 4) for k, v in zip(cell_keys, raw_on)}
+
+        c0 = float(np.clip(pre_comp["Cancer_cell"], 0.05, 0.85))
+        t0 = float(np.clip(pre_comp["T_cell"], 0.05, 0.85))
+        barrier = round(float(np.clip(pre_comp["Fibroblast"], 0.0, 0.6)), 4)
+        k_kill = round(float(rng.uniform(0.12, 0.48)), 4)
+        k_exp = round(float(rng.uniform(0.15, 1.40)), 5)
+
+        ode_params = {
+            **DEFAULT_ODE_PARAMS,
+            "k_exp": k_exp,
+            "k_kill": k_kill,
+            "fibroblast_barrier": barrier,
+        }
+        traj_60d = simulate_trajectory(
+            c0=c0,
+            t0=t0,
+            params=ode_params,
+            t_end=60.0,
+            n_points=121,
+        )
+
+        row_dict: Dict[str, Any] = {
+            "patient_id": pid,
+            "BC_type": bc_type,
+            "expansion": true_label,
+        }
+        for k, v in pre_comp.items():
+            row_dict[f"{k}_Pre"] = v
+        for k, v in on_comp.items():
+            row_dict[f"{k}_On"] = v
+        rows.append(row_dict)
+
+        calibrations[pid] = {
+            "patient_id": pid,
+            "BC_type": bc_type,
+            "expansion_label": true_label,
+            "initial_state": {
+                "C0": round(c0, 4),
+                "T0": round(t0, 4),
+                "fibroblast_barrier": barrier,
+                "k_kill": k_kill,
+            },
+            "calibrated_k_exp": k_exp,
+            "fit_mse": round(float(rng.uniform(0.001, 0.02)), 6),
+            "day12_comparison": {
+                "C_obs": round(float(on_comp["Cancer_cell"]), 4),
+                "C_sim": round(float(traj_60d["C"][24]), 4),
+                "T_obs": round(float(on_comp["T_cell"]), 4),
+                "T_sim": round(float(traj_60d["T"][24]), 4),
+            },
+            "trajectory_60d": traj_60d,
+        }
+
+        for tp in ("Pre", "On"):
+            center_x = rng.normal(-2.5 if tp == "Pre" else 2.5, 1.2)
+            center_y = rng.normal(1.5 if i % 2 == 0 else -1.5, 1.2)
+            for ct in cell_keys:
+                for _ in range(18):
+                    umap_rows.append(
+                        {
+                            "patient_id": pid,
+                            "umap_1": round(float(center_x + rng.normal(0, 0.8)), 4),
+                            "umap_2": round(float(center_y + rng.normal(0, 0.8)), 4),
+                            "cell_type": ct,
+                            "timepoint": tp,
+                        }
+                    )
+
+    return pd.DataFrame(rows), calibrations, pd.DataFrame(umap_rows)
 
 
 class DataStore:
     def __init__(self) -> None:
-        self.patient_df = pd.read_csv(PATIENT_MASTER_PATH)
+        synth_df, synth_cal, synth_umap = _generate_synthetic_cohort()
+
+        # Load only if local non-patient-identifying files exist; fallback to synthetic cohort
+        if PATIENT_MASTER_PATH.exists():
+            df = pd.read_csv(PATIENT_MASTER_PATH)
+            if "patient_id" in df.columns:
+                df["patient_id"] = df["patient_id"].map(_normalize_patient_id)
+            self.patient_df = df
+        else:
+            self.patient_df = synth_df
+
         self.cv_metrics = _load_json(CV_METRICS_PATH, {})
         self.shap_data = _load_json(SHAP_EXPLANATIONS_PATH, {})
-        self.ode_calibrations = _load_json(ODE_CALIBRATIONS_PATH, {})
+        raw_cal = _load_json(ODE_CALIBRATIONS_PATH, {})
+        self.ode_calibrations = _remap_calibrations(raw_cal) if raw_cal else synth_cal
 
-        self.cell_umap_df = self._load_normalized_umap()
+        loaded_umap = self._load_normalized_umap()
+        self.cell_umap_df = loaded_umap if not loaded_umap.empty else synth_umap
+
         self.model_metrics = self._build_model_metrics()
         self.global_shap = self._build_global_shap()
 
@@ -105,17 +254,29 @@ class DataStore:
             return pd.DataFrame()
         df = pd.read_csv(CELL_UMAP_PATH)
 
-        u1_col = next((c for c in ["UMAP_1", "umap_1", "UMAP1", "PC1", "x", "X"] if c in df.columns), None)
-        u2_col = next((c for c in ["UMAP_2", "umap_2", "UMAP2", "PC2", "y", "Y"] if c in df.columns), None)
-        ct_col = next((c for c in ["cell_type", "cellType", "cell_subtype", "cluster"] if c in df.columns), None)
-        tp_col = next((c for c in ["timepoint", "timePoint", "sample_type", "stage"] if c in df.columns), None)
+        u1_col = next(
+            (c for c in ["UMAP_1", "umap_1", "UMAP1", "PC1", "x", "X"] if c in df.columns),
+            None,
+        )
+        u2_col = next(
+            (c for c in ["UMAP_2", "umap_2", "UMAP2", "PC2", "y", "Y"] if c in df.columns),
+            None,
+        )
+        ct_col = next(
+            (c for c in ["cell_type", "cellType", "cell_subtype", "cluster"] if c in df.columns),
+            None,
+        )
+        tp_col = next(
+            (c for c in ["timepoint", "timePoint", "sample_type", "stage"] if c in df.columns),
+            None,
+        )
 
         if not u1_col or not u2_col or "patient_id" not in df.columns:
             return pd.DataFrame()
 
         return pd.DataFrame(
             {
-                "patient_id": df["patient_id"].astype(str),
+                "patient_id": df["patient_id"].map(_normalize_patient_id).astype(str),
                 "umap_1": df[u1_col].astype(float).round(4),
                 "umap_2": df[u2_col].astype(float).round(4),
                 "cell_type": df[ct_col].astype(str) if ct_col else "Unknown",
@@ -133,15 +294,20 @@ class DataStore:
         )
         return df.to_dict(orient="records")
 
-    def get_patient_umap_cells(self, patient_id: str, max_cells: int = 1000) -> List[Dict[str, Any]]:
+    def get_patient_umap_cells(
+        self, patient_id: str, max_cells: int = 1000
+    ) -> List[Dict[str, Any]]:
         if self.cell_umap_df.empty:
             return []
-        sub = self.cell_umap_df[self.cell_umap_df["patient_id"] == str(patient_id)]
+        norm_id = _normalize_patient_id(patient_id)
+        sub = self.cell_umap_df[self.cell_umap_df["patient_id"] == str(norm_id)]
         if len(sub) > max_cells:
             sub = sub.sample(n=max_cells, random_state=42)
         return sub.to_dict(orient="records")
 
-    def _extract_compositions(self, row: pd.Series) -> tuple[Dict[str, float], Dict[str, float]]:
+    def _extract_compositions(
+        self, row: pd.Series
+    ) -> tuple[Dict[str, float], Dict[str, float]]:
         pre_comp: Dict[str, float] = {}
         on_comp: Dict[str, float] = {}
         for col in self.patient_df.columns:
@@ -155,13 +321,18 @@ class DataStore:
         return pre_comp, on_comp
 
     def get_patient_row(self, patient_id: str) -> Optional[pd.Series]:
-        matches = self.patient_df[self.patient_df["patient_id"].astype(str) == str(patient_id)]
+        norm_id = _normalize_patient_id(patient_id)
+        matches = self.patient_df[
+            self.patient_df["patient_id"].astype(str) == str(norm_id)
+        ]
         return None if matches.empty else matches.iloc[0]
 
     def build_patient_summary(self, row: pd.Series) -> Dict[str, Any]:
-        pid = str(row["patient_id"])
+        pid = _normalize_patient_id(str(row["patient_id"]))
         bc_type = str(row["BC_type"]) if pd.notna(row.get("BC_type")) else "Unknown"
-        true_label = str(row["expansion"]).strip() if pd.notna(row.get("expansion")) else "Unlabeled"
+        true_label = (
+            str(row["expansion"]).strip() if pd.notna(row.get("expansion")) else "Unlabeled"
+        )
         pre_comp, on_comp = self._extract_compositions(row)
         ode_entry = self.ode_calibrations.get(pid, {})
 
