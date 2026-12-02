@@ -1,5 +1,5 @@
-// const API_BASE = "https://backend-one-rust-41.vercel.app";
-const API_BASE = "http://localhost:8000";
+const API_BASE = "https://backend-one-rust-41.vercel.app";
+// const API_BASE = "http://localhost:8000";
 
 export interface UmapCell {
   patient_id: string;
