@@ -78,6 +78,14 @@ def _generate_synthetic_cohort(
         "B_cell",
         "Endothelial_cell",
     ]
+    cell_anchors = {
+        "T_cell": (3.2, 1.8),
+        "Cancer_cell": (-1.2, -2.4),
+        "Fibroblast": (-4.0, 0.5),
+        "Myeloid_cell": (-1.8, 2.8),
+        "B_cell": (0.8, 2.4),
+        "Endothelial_cell": (-3.5, 1.9),
+    }
 
     rows: List[Dict[str, Any]] = []
     calibrations: Dict[str, Any] = {}
@@ -146,15 +154,18 @@ def _generate_synthetic_cohort(
         }
 
         for tp in ("Pre", "On"):
-            center_x = rng.normal(-2.5 if tp == "Pre" else 2.5, 1.2)
-            center_y = rng.normal(1.5 if i % 2 == 0 else -1.5, 1.2)
-            for ct in cell_keys:
-                for _ in range(18):
+            tp_shift_x = -0.35 if tp == "Pre" else 0.35
+            tp_shift_y = -0.25 if tp == "Pre" else 0.25
+            for ct, (ax, ay) in cell_anchors.items():
+                pat_x = ax + tp_shift_x + rng.normal(0, 0.45)
+                pat_y = ay + tp_shift_y + rng.normal(0, 0.45)
+                n_pts = 22 if ct in ("T_cell", "Cancer_cell", "Fibroblast") else 10
+                for _ in range(n_pts):
                     umap_rows.append(
                         {
                             "patient_id": pid,
-                            "umap_1": round(float(center_x + rng.normal(0, 0.8)), 4),
-                            "umap_2": round(float(center_y + rng.normal(0, 0.8)), 4),
+                            "umap_1": round(float(pat_x + rng.normal(0, 0.55)), 4),
+                            "umap_2": round(float(pat_y + rng.normal(0, 0.55)), 4),
                             "cell_type": ct,
                             "timepoint": tp,
                         }
